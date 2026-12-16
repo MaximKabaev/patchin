@@ -88,7 +88,7 @@ func (r *Relay) Admin() http.Handler {
 		writeJSON(w, 200, v)
 	}))
 	m.HandleFunc("DELETE /v1/sessions/{code}", scoped(func(w http.ResponseWriter, req *http.Request, code string) {
-		r.end(code, "closed by the helper")
+		r.end(code, proto.ByOperator)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	m.HandleFunc("POST /v1/sessions/{code}/jobs", scoped(func(w http.ResponseWriter, req *http.Request, code string) {

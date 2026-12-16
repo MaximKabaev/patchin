@@ -11,7 +11,7 @@ import (
 
 // Linux is used for development; there is no packaged app for it.
 
-func runAdmin(ctx context.Context, j proto.Job) *proto.Result {
+func runAdmin(ctx context.Context, j proto.Job, _ string) *proto.Result {
 	return run(ctx, j.Dir, "pkexec", "/bin/bash", "-c", j.Cmd)
 }
 

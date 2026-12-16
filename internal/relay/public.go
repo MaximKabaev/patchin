@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +22,12 @@ import (
 
 //go:embed all:web
 var webFiles embed.FS
+
+// The guide for the operator's agents. It holds nothing secret, but no page
+// links to it and search engines are told to skip it.
+//
+//go:embed agents.md
+var agentGuide string
 
 // Release files in DataDir/dl.
 const (
@@ -39,11 +46,12 @@ type download struct {
 }
 
 type siteInfo struct {
-	Operator  string              `json:"operator"`
-	Version   string              `json:"version"`
-	Downloads map[string]download `json:"downloads"`
-	Code      string              `json:"code,omitempty"`
-	State     string              `json:"state,omitempty"`
+	Operator   string              `json:"operator"`
+	OperatorRu string              `json:"operatorRu"`
+	Version    string              `json:"version"`
+	Downloads  map[string]download `json:"downloads"`
+	Code       string              `json:"code,omitempty"`
+	State      string              `json:"state,omitempty"`
 }
 
 // Public is the website, the downloads and the endpoint helpers connect to.
@@ -78,6 +86,11 @@ func (r *Relay) Public() http.Handler {
 			return
 		}
 		page(w, "404.html", http.StatusNotFound)
+	})
+	m.HandleFunc("GET /agents.md", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		io.WriteString(w, strings.ReplaceAll(agentGuide, "{{URL}}", r.cfg.PublicURL))
 	})
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, req *http.Request) { io.WriteString(w, "ok\n") })
 	m.HandleFunc("GET /api/site", func(w http.ResponseWriter, req *http.Request) { writeJSON(w, 200, r.site()) })
@@ -148,7 +161,7 @@ func (r *Relay) site() siteInfo {
 		}
 		return download{Available: true, Size: st.Size(), Signed: signed}
 	}
-	return siteInfo{Operator: r.cfg.Operator, Version: meta.Version, Downloads: map[string]download{
+	return siteInfo{Operator: r.cfg.Operator, OperatorRu: r.cfg.OperatorRu, Version: meta.Version, Downloads: map[string]download{
 		"mac":     one(macFile, meta.MacSigned),
 		"windows": one(windowsFile, meta.WindowsSigned),
 	}}
@@ -163,9 +176,11 @@ func (r *Relay) serveDownload(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	code, state := r.linkState(req.PathValue("code"))
+	// The link page explains what is wrong, in the person's language.
+	back := func() { http.Redirect(w, req, "/"+url.PathEscape(req.PathValue("code")), http.StatusSeeOther) }
 	if state != "ready" {
 		r.limit.miss(ip)
-		http.Error(w, "This link can no longer be used. Ask for a new one.", http.StatusNotFound)
+		back()
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -173,7 +188,7 @@ func (r *Relay) serveDownload(w http.ResponseWriter, req *http.Request) {
 	case "windows":
 		f, err := os.Open(r.dl(windowsFile))
 		if err != nil {
-			http.Error(w, "The Windows app is not available yet.", http.StatusNotFound)
+			back()
 			return
 		}
 		defer f.Close()
@@ -186,7 +201,7 @@ func (r *Relay) serveDownload(w http.ResponseWriter, req *http.Request) {
 			if !os.IsNotExist(err) {
 				log.Printf("mac download: %v", err)
 			}
-			http.Error(w, "The Mac app is not available yet.", http.StatusNotFound)
+			back()
 			return
 		}
 		w.Header().Set("Content-Type", "application/zip")

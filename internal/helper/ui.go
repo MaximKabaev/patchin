@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"os"
 	"os/user"
-	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +27,8 @@ var uiFiles embed.FS
 
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+var errBadRequest = errors.New(proto.BadRequest)
 
 // UI serves the local page. Access lives only as long as the page is open.
 type UI struct {
@@ -60,7 +62,7 @@ func (u *UI) URL() string  { return "http://" + u.ln.Addr().String() + "/?t=" + 
 func (u *UI) Serve() error { return u.srv.Serve(u.ln) }
 func (u *UI) Close()       { u.srv.Close() }
 
-func (u *UI) closed() { u.h.Stop("the page was closed") }
+func (u *UI) closed() { u.h.Stop(proto.PageClosed) }
 
 func (u *UI) handler() http.Handler {
 	files, _ := fs.Sub(uiFiles, "ui")
@@ -89,16 +91,17 @@ func (u *UI) handler() http.Handler {
 			Code    string
 			Minutes int
 			AskEach bool
+			Lang    string
 		}
-		if err := d.Decode(&in); err != nil {
-			return err
+		if d.Decode(&in) != nil {
+			return errBadRequest
 		}
-		return u.h.Allow(in.Code, time.Duration(in.Minutes)*time.Minute, in.AskEach)
+		return u.h.Allow(in.Code, time.Duration(in.Minutes)*time.Minute, in.AskEach, in.Lang)
 	})
 	post("/api/ask-each", func(d *json.Decoder) error {
 		var in struct{ AskEach bool }
-		if err := d.Decode(&in); err != nil {
-			return err
+		if d.Decode(&in) != nil {
+			return errBadRequest
 		}
 		u.h.SetAskEach(in.AskEach)
 		return nil
@@ -108,12 +111,12 @@ func (u *UI) handler() http.Handler {
 			ID    string
 			Allow bool
 		}
-		if err := d.Decode(&in); err != nil {
-			return err
+		if d.Decode(&in) != nil {
+			return errBadRequest
 		}
 		return u.h.Decide(in.ID, in.Allow)
 	})
-	post("/api/stop", func(*json.Decoder) error { u.h.Stop("you stopped it"); return nil })
+	post("/api/stop", func(*json.Decoder) error { u.h.Stop(proto.Stopped); return nil })
 
 	host := u.ln.Addr().String()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -182,14 +185,14 @@ func (h *Helper) LoadOperator(ctx context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
-	var in struct{ Operator string }
+	var in struct{ Operator, OperatorRu string }
 	if err := json.NewDecoder(resp.Body).Decode(&in); err != nil {
 		return err
 	}
 	if in.Operator == "" {
 		return errors.New("no operator name")
 	}
-	h.update(func(s *State) { s.Operator = in.Operator })
+	h.update(func(s *State) { s.Operator, s.OperatorRu = in.Operator, in.OperatorRu })
 	return nil
 }
 
@@ -206,19 +209,15 @@ func describeDevice() proto.Device {
 var codeInName = regexp.MustCompile(`PatchIn[ _-]+([0-9A-Za-z]{6})\b`)
 
 // CodeFromPath finds the session code the website put in the app's file name.
-func CodeFromPath(path string) string {
-	for p := filepath.ToSlash(path); ; {
-		if m := codeInName.FindStringSubmatch(filepath.Base(p)); m != nil {
+func CodeFromPath(file string) string {
+	for _, name := range strings.FieldsFunc(file, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if m := codeInName.FindStringSubmatch(name); m != nil {
 			if code, ok := proto.NormalCode(m[1]); ok {
 				return code
 			}
 		}
-		up := filepath.Dir(p)
-		if up == p || up == "." {
-			return ""
-		}
-		p = filepath.ToSlash(up)
 	}
+	return ""
 }
 
 // Open shows the page in the default browser.

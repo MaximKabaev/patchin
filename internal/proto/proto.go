@@ -20,6 +20,7 @@ type Device struct {
 	User    string `json:"user"`
 	Home    string `json:"home"`
 	Helper  string `json:"helper"`
+	Lang    string `json:"lang"` // the language the person uses: en or ru
 }
 
 // Job kinds.
@@ -78,6 +79,29 @@ type Result struct {
 	Size      int64  `json:"size,omitempty"`
 	SHA256    string `json:"sha256,omitempty"`
 }
+
+// Why access ended. The UIs translate these.
+const (
+	Stopped    = "stopped"     // the person stopped it
+	TimeUp     = "time_up"     //
+	ByOperator = "operator"    //
+	PageClosed = "page_closed" // the person closed the app's page
+	Unused     = "unused"      // nobody used the link in time
+	Closed     = "closed"      // the relay no longer knows the session
+)
+
+// Errors the person can see. The UIs translate these.
+const (
+	BadCode        = "bad_code"
+	LinkMissing    = "link_missing"
+	LinkExpired    = "link_expired"
+	LinkEnded      = "link_ended"
+	LinkUsed       = "link_used"
+	Unreachable    = "unreachable"
+	AlreadyAllowed = "already_allowed"
+	NotWaiting     = "not_waiting"
+	BadRequest     = "bad_request"
+)
 
 // Message types.
 const (

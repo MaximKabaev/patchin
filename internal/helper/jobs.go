@@ -117,7 +117,10 @@ func (h *Helper) ask(ctx context.Context, id string) *proto.Result {
 }
 
 func (h *Helper) exec(ctx context.Context, j proto.Job) *proto.Result {
-	r := runShell(ctx, j)
+	h.mu.Lock()
+	lang := h.device.Lang
+	h.mu.Unlock()
+	r := runShell(ctx, j, lang)
 	if j.Rollback == "" || r.Status == proto.Denied {
 		return r
 	}
@@ -125,7 +128,7 @@ func (h *Helper) exec(ctx context.Context, j proto.Job) *proto.Result {
 		return r
 	}
 	// Runs even if access was stopped meanwhile, so nobody is left offline.
-	undo := runShell(context.Background(), proto.Job{Cmd: j.Rollback, Dir: j.Dir, Admin: j.Admin, Timeout: 60, Why: "Undo the last change"})
+	undo := runShell(context.Background(), proto.Job{Cmd: j.Rollback, Dir: j.Dir, Admin: j.Admin, Timeout: 60}, lang)
 	r.Status = proto.RolledBack
 	r.Error = fmt.Sprintf("the device could not reach the relay for %d seconds, so the rollback ran (%s, exit %d) %s",
 		j.RollbackAfter, undo.Status, undo.Exit, strings.TrimSpace(undo.Stdout+undo.Stderr+undo.Error))

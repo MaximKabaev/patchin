@@ -23,13 +23,13 @@ import (
 const usage = `patchin: work on a computer someone has opened to you
 
   patchin new [label]              make a link to send
-  patchin wait CODE                wait until the person clicks Allow
+  patchin wait CODE                wait until the person gives access
   patchin ls                       list sessions
   patchin info CODE                show the device
   patchin exec CODE [flags] -- COMMAND
                                    run a command (PowerShell on Windows, zsh on Mac)
                                    use "-" as COMMAND to read a script from stdin
-      --why TEXT                   reason, shown to the person
+      --why TEXT                   reason, shown to the person; use their language ("lang" in info)
       --ask                        the person must approve this step
       --admin                      use the system's admin prompt
       --timeout SECONDS            default 120, at most 3600
@@ -146,7 +146,7 @@ func (c *client) result(code, id string, note func(string)) (*proto.Result, erro
 			from = now
 			switch {
 			case st.Session == relay.Waiting:
-				note("job " + id + ": nobody has clicked Allow yet, waiting")
+				note("job " + id + ": nobody has given access yet, waiting")
 			case st.Session == relay.Offline:
 				note("job " + id + ": the device is offline, waiting for it to reconnect")
 			case st.State == proto.Asking:
@@ -299,6 +299,7 @@ func command(args []string) error {
 		defer f.Close()
 		r, err := c.pull(code, args[0], "", false, f, stderrNote)
 		if err != nil || r.Status != proto.OK {
+			f.Close()
 			os.Remove(to)
 		} else {
 			r.Stdout = to
@@ -336,7 +337,12 @@ func summary(v relay.View) string {
 		s += "  until " + v.Until.Local().Format("15:04")
 	}
 	if v.EndReason != "" {
-		s += "  (" + clean(v.EndReason) + ")"
+		why := map[string]string{proto.Stopped: "stopped on the device", proto.TimeUp: "time was up", proto.ByOperator: "ended by you",
+			proto.PageClosed: "page closed on the device", proto.Unused: "link was never used"}[v.EndReason]
+		if why == "" {
+			why = clean(v.EndReason)
+		}
+		s += "  (" + why + ")"
 	}
 	return s
 }

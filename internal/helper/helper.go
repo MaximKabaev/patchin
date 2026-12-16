@@ -44,16 +44,17 @@ type Item struct {
 }
 
 type State struct {
-	Phase     string    `json:"phase"`
-	Code      string    `json:"code"`
-	Operator  string    `json:"operator"`
-	Computer  string    `json:"computer"`
-	OS        string    `json:"os"`
-	Until     time.Time `json:"until,omitzero"`
-	AskEach   bool      `json:"askEach"`
-	Error     string    `json:"error"`
-	EndReason string    `json:"endReason"`
-	Items     []Item    `json:"items"`
+	Phase      string    `json:"phase"`
+	Code       string    `json:"code"`
+	Operator   string    `json:"operator"`
+	OperatorRu string    `json:"operatorRu"`
+	Computer   string    `json:"computer"`
+	OS         string    `json:"os"`
+	Until      time.Time `json:"until,omitzero"`
+	AskEach    bool      `json:"askEach"`
+	Error      string    `json:"error"`
+	EndReason  string    `json:"endReason"`
+	Items      []Item    `json:"items"`
 }
 
 const maxItems = 500 // shown in the UI
@@ -116,21 +117,25 @@ func (h *Helper) update(f func(*State)) {
 }
 
 // Allow starts access. It is only ever called by a click in the local UI.
-func (h *Helper) Allow(code string, d time.Duration, askEach bool) error {
+func (h *Helper) Allow(code string, d time.Duration, askEach bool, lang string) error {
 	code, ok := proto.NormalCode(code)
 	if !ok {
-		return errors.New("That code is not complete. It has 6 letters and numbers.")
+		return errors.New(proto.BadCode)
 	}
 	if d <= 0 || d > proto.MaxSession {
-		return errors.New("Choose how long to allow access.")
+		return errors.New(proto.BadRequest)
 	}
 	h.mu.Lock()
 	if h.st.Phase != Start {
 		h.mu.Unlock()
-		return errors.New("Access was already allowed.")
+		return errors.New(proto.AlreadyAllowed)
 	}
 	h.st.Phase, h.st.Code, h.st.AskEach, h.st.Error = Connecting, code, askEach, ""
 	h.st.Until = time.Now().Add(d).UTC()
+	h.device.Lang = "en"
+	if lang == "ru" {
+		h.device.Lang = lang
+	}
 	h.ctx, h.stop = context.WithDeadline(context.Background(), h.st.Until)
 	ctx := h.ctx
 	h.mu.Unlock()
@@ -139,7 +144,7 @@ func (h *Helper) Allow(code string, d time.Duration, askEach bool) error {
 	go func() {
 		<-ctx.Done()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			h.Stop(timeUp)
+			h.Stop(proto.TimeUp)
 		}
 	}()
 	return nil
@@ -152,14 +157,14 @@ func (h *Helper) Decide(id string, allow bool) error {
 	defer h.mu.Unlock()
 	ch := h.decide[id]
 	if ch == nil {
-		return errors.New("That step is no longer waiting.")
+		return errors.New(proto.NotWaiting)
 	}
 	delete(h.decide, id)
 	ch <- allow
 	return nil
 }
 
-// Stop ends access now. reason completes the sentence "Access ended because ...".
+// Stop ends access now. reason is one of the proto reasons.
 func (h *Helper) Stop(reason string) {
 	h.mu.Lock()
 	if h.st.Phase == Ended {
@@ -176,19 +181,47 @@ func (h *Helper) Stop(reason string) {
 	h.update(func(*State) {})
 	go func() {
 		if conn != nil && ready {
-			text := ""
-			if reason == timeUp {
-				text = "time"
-			}
-			write(conn, proto.Msg{Type: proto.Bye, Text: text})
+			write(conn, proto.Msg{Type: proto.Bye, Text: reason})
 			conn.Close(websocket.StatusNormalClosure, "")
 		}
 		h.jobs.Wait()
+		if started && !(conn != nil && ready) {
+			h.goodbye(reason)
+		}
 		close(h.finished)
 	}()
 }
 
-const timeUp = "the time was up"
+// goodbye tells the relay that access is over after it ended while offline. It
+// only delivers finished results; no new work is accepted.
+func (h *Helper) goodbye(reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		conn, refused := h.dial(ctx)
+		if refused != "" {
+			return
+		}
+		if conn != nil {
+			h.mu.Lock()
+			var unsent []*proto.Result
+			for _, r := range h.outbox {
+				unsent = append(unsent, r)
+			}
+			h.mu.Unlock()
+			for _, r := range unsent {
+				write(conn, proto.Msg{Type: proto.JobResult, Result: r})
+			}
+			write(conn, proto.Msg{Type: proto.Bye, Text: reason})
+			conn.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
 
 // run keeps a connection to the relay until access ends.
 func (h *Helper) run(ctx context.Context) {
@@ -202,7 +235,7 @@ func (h *Helper) run(ctx context.Context) {
 		if refused != "" || (first && !connected) {
 			msg := refused
 			if msg == "" {
-				msg = "Could not reach " + strings.TrimPrefix(h.server, "https://") + ". Check the internet connection and try again."
+				msg = proto.Unreachable
 			}
 			if first {
 				// Nothing was allowed yet, so the person can correct the code.
@@ -215,7 +248,7 @@ func (h *Helper) run(ctx context.Context) {
 				h.mu.Unlock()
 				h.update(func(*State) {})
 			} else {
-				h.Stop("the session was closed")
+				h.Stop(proto.Closed)
 			}
 			return
 		}
@@ -231,34 +264,45 @@ func (h *Helper) run(ctx context.Context) {
 		case <-ctx.Done():
 		case <-time.After(wait):
 		}
-		wait = min(wait*2, 10*time.Second)
+		wait = min(wait*2, 5*time.Second)
 	}
 }
 
-func (h *Helper) connect(ctx context.Context) (connected bool, refused string) {
-	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
+// dial opens a connection and introduces this device. It returns nil and no
+// reason if the relay could not be reached.
+func (h *Helper) dial(ctx context.Context) (conn *websocket.Conn, refused string) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(dial, strings.Replace(h.server, "http", "ws", 1)+"/ws/device", nil)
+	conn, _, err := websocket.Dial(ctx, strings.Replace(h.server, "http", "ws", 1)+"/ws/device", nil)
 	if err != nil {
-		return false, ""
+		return nil, ""
 	}
-	defer conn.CloseNow()
 	conn.SetReadLimit(proto.MaxMessage)
-	st, _ := h.snapshot()
-	if err := write(conn, proto.Msg{Type: proto.Hello, Code: st.Code, Secret: h.secret, Until: st.Until, Device: &h.device}); err != nil {
-		return false, ""
-	}
+	h.mu.Lock()
+	device := h.device
+	hello := proto.Msg{Type: proto.Hello, Code: h.st.Code, Secret: h.secret, Until: h.st.Until, Device: &device}
+	h.mu.Unlock()
 	var m proto.Msg
-	if err := wsjson.Read(dial, conn, &m); err != nil {
-		return false, ""
+	if write(conn, hello) != nil || wsjson.Read(ctx, conn, &m) != nil {
+		conn.CloseNow()
+		return nil, ""
 	}
 	if m.Type != proto.Welcome {
+		conn.CloseNow()
 		if m.Text == "" {
-			m.Text = "The session was refused."
+			m.Text = proto.LinkMissing
 		}
-		return false, m.Text
+		return nil, m.Text
 	}
+	return conn, ""
+}
 
+func (h *Helper) connect(ctx context.Context) (connected bool, refused string) {
+	conn, refused := h.dial(ctx)
+	if conn == nil {
+		return false, refused
+	}
+	defer conn.CloseNow()
 	h.mu.Lock()
 	if h.st.Phase == Ended {
 		h.mu.Unlock()

@@ -3,7 +3,6 @@ package helper
 import (
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"unicode/utf16"
 
 	"github.com/MaximKabaev/patchin/internal/proto"
 	"golang.org/x/sys/windows"
@@ -24,7 +22,7 @@ const (
 	suffix = "\n$patchinOk=$?; if($patchinOk){exit 0}; if($LASTEXITCODE){exit $LASTEXITCODE}; exit 1"
 )
 
-var flags = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text"}
+var flags = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"}
 
 func powershell() string {
 	return filepath.Join(systemDir(), `WindowsPowerShell\v1.0\powershell.exe`)
@@ -37,25 +35,21 @@ func systemDir() string {
 	return `C:\Windows\System32`
 }
 
-func encode(script string) string {
-	var b []byte
-	for _, u := range utf16.Encode([]rune(script)) {
-		b = binary.LittleEndian.AppendUint16(b, u)
-	}
-	return base64.StdEncoding.EncodeToString(b)
+// inline builds a -Command argument from a script. Base64 only avoids the
+// several layers of quoting. (-EncodedCommand would turn errors into XML.)
+func inline(script string) string {
+	return ". ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+		base64.StdEncoding.EncodeToString([]byte(script)) + "'))))"
 }
 
+// shellCommand runs the script from a plain temporary file, which has no length
+// limit and reports errors as normal text.
 func shellCommand(script string) (string, []string, func(), error) {
-	full := prefix + script + suffix
-	if len(full) < 10000 {
-		return powershell(), append(append([]string{}, flags...), "-EncodedCommand", encode(full)), func() {}, nil
-	}
-	// The command line has a length limit, so long scripts go through a file.
 	f, err := os.CreateTemp("", "patchin-*.ps1")
 	if err != nil {
 		return "", nil, nil, err
 	}
-	_, err = f.WriteString("\uFEFF" + full)
+	_, err = f.WriteString("\uFEFF" + prefix + script + suffix)
 	f.Close()
 	return powershell(), append(append([]string{}, flags...), "-File", f.Name()), func() { os.Remove(f.Name()) }, err
 }
@@ -75,7 +69,7 @@ const uacDeclined = 1223 // ERROR_CANCELLED
 
 // runAdmin shows the standard Windows approval prompt. The script travels on
 // the command line, not through a file another program could change.
-func runAdmin(ctx context.Context, j proto.Job) *proto.Result {
+func runAdmin(ctx context.Context, j proto.Job, _ string) *proto.Result {
 	dir, err := os.MkdirTemp("", "patchin-*")
 	if err != nil {
 		return failed(ctx, err)
@@ -86,8 +80,8 @@ func runAdmin(ctx context.Context, j proto.Job) *proto.Result {
 		work, _ = os.UserHomeDir()
 	}
 	out, errOut := filepath.Join(dir, "out.txt"), filepath.Join(dir, "err.txt")
-	inner := encode(prefix + "Set-Location -LiteralPath " + psQuote(work) + "\n" + j.Cmd + suffix)
-	line := fmt.Sprintf(`/d /s /c ""%s" %s -EncodedCommand %s > "%s" 2> "%s""`, powershell(), strings.Join(flags, " "), inner, out, errOut)
+	inner := inline(prefix + "Set-Location -LiteralPath " + psQuote(work) + "\n" + j.Cmd + suffix)
+	line := fmt.Sprintf(`/d /s /c ""%s" %s -Command "%s" > "%s" 2> "%s""`, powershell(), strings.Join(flags, " "), inner, out, errOut)
 	if len(line) > 8000 {
 		return failed(ctx, errors.New("the admin command is too long; send it as a .ps1 file and run that"))
 	}
@@ -95,7 +89,7 @@ func runAdmin(ctx context.Context, j proto.Job) *proto.Result {
 		" -ArgumentList " + psQuote(line) + " -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode }" +
 		" catch { [Console]::Error.WriteLine($_.Exception.Message); $e=$_.Exception; while($e){ if($e.NativeErrorCode -eq " +
 		strconv.Itoa(uacDeclined) + "){exit " + strconv.Itoa(uacDeclined) + "}; $e=$e.InnerException }; exit 1 }"
-	r := run(ctx, "", powershell(), append(append([]string{}, flags...), "-EncodedCommand", encode(outer))...)
+	r := run(ctx, "", powershell(), append(append([]string{}, flags...), "-Command", inline(outer))...)
 	if r.Status != proto.OK {
 		return r
 	}

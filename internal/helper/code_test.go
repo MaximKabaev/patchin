@@ -9,6 +9,8 @@ func TestCodeFromPath(t *testing.T) {
 		"/home/a/PatchIn-K7QX4M":                           "K7QX4M",
 		"/home/a/PatchIn-K7QX4M (1).exe":                   "K7QX4M",
 		"/Applications/PatchIn.app/Contents/MacOS/patchin": "",
+		`C:\Users\a\Downloads\PatchIn-K7QX4M (1).exe`:      "K7QX4M",
+		`C:\Users\a\Downloads\renamed.exe`:                 "",
 		"/home/a/PatchIn-windows.exe":                      "",
 	} {
 		if got := CodeFromPath(path); got != want {

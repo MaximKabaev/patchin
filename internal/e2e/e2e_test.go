@@ -139,8 +139,13 @@ func (w *world) device(code string) (*helper.Helper, string, string) {
 		w.t.Fatal(err)
 	}
 	go ui.Serve()
-	w.t.Cleanup(func() { h.Stop("test over"); <-h.Finished(); ui.Close() })
 	u, _ := url.Parse(ui.URL())
+	// Keep the page open, as a person does.
+	page, err := http.Get("http://" + u.Host + "/api/events?t=" + u.Query().Get("t"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { h.Stop("test over"); <-h.Finished(); page.Body.Close(); ui.Close() })
 	return h, "http://" + u.Host, u.Query().Get("t")
 }
 
@@ -192,10 +197,12 @@ func (w *world) until(what string, f func(helper.State) bool) helper.State {
 
 func (w *world) allow() {
 	w.t.Helper()
-	if st, msg := w.click("/api/allow", map[string]any{"code": w.code, "minutes": 60}); st != 204 {
+	if st, msg := w.click("/api/allow", map[string]any{"code": w.code, "minutes": 60, "lang": "ru"}); st != 204 {
 		w.t.Fatalf("allow: %d %s", st, msg)
 	}
-	w.run(0, "wait", w.code)
+	if out, _ := w.run(0, "wait", w.code); !strings.Contains(out, `"lang": "ru"`) {
+		w.t.Error("the person's language did not arrive: " + out)
+	}
 }
 
 func (w *world) cmd(args ...string) *exec.Cmd {
@@ -367,6 +374,7 @@ func TestRollback(t *testing.T) {
 			break
 		}
 	}
+	w.wire.set(false)
 	if r := <-ch; r.Status != "rolled_back" {
 		t.Errorf("%+v", r)
 	}
@@ -391,7 +399,7 @@ func TestStopKillsEverything(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the app did not finish")
 	}
-	if s := w.screen(); s.Phase != helper.Ended || s.EndReason != "you stopped it" {
+	if s := w.screen(); s.Phase != helper.Ended || s.EndReason != "stopped" {
 		t.Errorf("%+v", s)
 	}
 	time.Sleep(7 * time.Second)
@@ -404,11 +412,32 @@ func TestStopKillsEverything(t *testing.T) {
 	}
 }
 
+func TestStopWhileOffline(t *testing.T) {
+	w := setup(t)
+	w.allow()
+	ch := make(chan result)
+	go func() { ch <- w.exec("--", sleepCmd("60")) }()
+	w.until("running", func(s helper.State) bool { return len(s.Items) == 1 })
+	w.wire.set(true)
+	w.until("offline", func(s helper.State) bool { return s.Phase == helper.Reconnecting })
+	w.click("/api/stop", map[string]any{})
+	time.Sleep(time.Second)
+	w.wire.set(false)
+	select {
+	case r := <-ch:
+		if r.Status != "cancelled" {
+			t.Errorf("%+v", r)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the operator never learned that access ended")
+	}
+}
+
 func TestOperatorEnds(t *testing.T) {
 	w := setup(t)
 	w.allow()
 	w.run(0, "end", w.code)
-	w.until("ended", func(s helper.State) bool { return s.Phase == helper.Ended && s.EndReason == "closed by the helper" })
+	w.until("ended", func(s helper.State) bool { return s.Phase == helper.Ended && s.EndReason == "operator" })
 }
 
 func TestLinkWorksOnce(t *testing.T) {
@@ -418,7 +447,7 @@ func TestLinkWorksOnce(t *testing.T) {
 	other.h, other.ui, other.uiTok = w.device(w.code)
 	other.click("/api/allow", map[string]any{"code": w.code, "minutes": 60})
 	s := other.until("refused", func(s helper.State) bool { return s.Phase == helper.Start && s.Error != "" })
-	if !strings.Contains(s.Error, "already used") {
+	if !(s.Error == "link_used") {
 		t.Error(s.Error)
 	}
 	if w.screen().Phase != helper.Connected {

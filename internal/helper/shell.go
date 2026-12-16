@@ -15,14 +15,14 @@ import (
 
 // runShell runs a command in the system's normal shell with the rights of the
 // person, or through the system's own password prompt when Admin is set.
-func runShell(ctx context.Context, j proto.Job) *proto.Result {
+func runShell(ctx context.Context, j proto.Job, lang string) *proto.Result {
 	if j.Timeout <= 0 {
 		j.Timeout = 120
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(j.Timeout)*time.Second)
 	defer cancel()
 	if j.Admin {
-		return runAdmin(ctx, j)
+		return runAdmin(ctx, j, lang)
 	}
 	name, args, cleanup, err := shellCommand(j.Cmd)
 	if err != nil {

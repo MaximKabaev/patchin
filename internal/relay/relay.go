@@ -38,8 +38,10 @@ const (
 type Config struct {
 	PublicURL string // e.g. https://patchin.example.com
 	Operator  string // who is helping, shown to the person before they allow
-	DataDir   string
-	Token     string // master token for the operator API
+	// OperatorRu is the same name for the Russian pages; optional.
+	OperatorRu string
+	DataDir    string
+	Token      string // master token for the operator API
 }
 
 type session struct {
@@ -151,10 +153,10 @@ func (r *Relay) sweep(now time.Time) {
 				dirty = true
 			}
 		case s.SecretHash == "" && now.After(s.ClaimBy):
-			r.endLocked(s, "the link was never used")
+			r.endLocked(s, proto.Unused)
 			dirty = true
 		case s.SecretHash != "" && now.After(s.Until):
-			r.endLocked(s, "the time was up")
+			r.endLocked(s, proto.TimeUp)
 			dirty = true
 		}
 	}

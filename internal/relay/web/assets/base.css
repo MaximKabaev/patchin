@@ -245,3 +245,20 @@ ol {
   font-size: 15px;
   color: var(--muted);
 }
+header {
+  position: relative;
+  width: min(700px, calc(100% - 24px));
+}
+#language {
+  position: absolute;
+  right: 0;
+  font-size: 14px;
+  letter-spacing: normal;
+  padding: 8px;
+  color: var(--green);
+}
+@media (max-width: 350px) {
+  header {
+    justify-content: flex-start;
+  }
+}

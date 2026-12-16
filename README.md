@@ -45,6 +45,7 @@ You need a Linux server, a domain and a TLS proxy ([example for Caddy](deploy/Ca
    ```
    PATCHIN_URL=https://patchin.example.com
    PATCHIN_OPERATOR=Alex
+   PATCHIN_OPERATOR_RU=Алекс
    PATCHIN_LISTEN=127.0.0.1:3400
    PATCHIN_TOKEN=<openssl rand -hex 32>
    ```

@@ -100,9 +100,9 @@ func (r *Relay) serveDevice(w http.ResponseWriter, req *http.Request) {
 				c.write(proto.Msg{Type: proto.Ack, ID: m.Result.ID})
 			}
 		case proto.Bye:
-			reason := "stopped on the device"
-			if m.Text == "time" {
-				reason = "the time was up"
+			reason := proto.Stopped
+			if m.Text == proto.TimeUp || m.Text == proto.PageClosed {
+				reason = m.Text
 			}
 			r.end(s.Code, reason)
 			return
@@ -126,12 +126,12 @@ func (r *Relay) claim(m proto.Msg, c *deviceConn) (*session, string) {
 	now := time.Now().UTC()
 	switch {
 	case s == nil:
-		return nil, "This link does not exist. Ask for a new one."
+		return nil, proto.LinkMissing
 	case !s.EndedAt.IsZero():
-		return nil, "This session has ended. Ask for a new link."
+		return nil, proto.LinkEnded
 	case s.SecretHash == "":
 		if now.After(s.ClaimBy) {
-			return nil, "This link has expired. Ask for a new one."
+			return nil, proto.LinkExpired
 		}
 		s.SecretHash = hash(m.Secret)
 		s.Until = m.Until.UTC()
@@ -140,7 +140,7 @@ func (r *Relay) claim(m proto.Msg, c *deviceConn) (*session, string) {
 		}
 		r.audit(code, "allowed", map[string]any{"device": m.Device, "until": s.Until})
 	case !sameHash(m.Secret, s.SecretHash):
-		return nil, "This link was already used. Ask for a new one."
+		return nil, proto.LinkUsed
 	}
 	if s.conn != nil {
 		s.conn.ws.CloseNow()

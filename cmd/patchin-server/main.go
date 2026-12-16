@@ -22,10 +22,11 @@ func main() {
 	log.SetFlags(0)
 
 	r, err := relay.New(relay.Config{
-		PublicURL: env("PATCHIN_URL", "http://"+*public),
-		Operator:  env("PATCHIN_OPERATOR", "PatchIn support"),
-		DataDir:   env("PATCHIN_DATA", "data"),
-		Token:     os.Getenv("PATCHIN_TOKEN"),
+		PublicURL:  env("PATCHIN_URL", "http://"+*public),
+		Operator:   env("PATCHIN_OPERATOR", "PatchIn support"),
+		OperatorRu: os.Getenv("PATCHIN_OPERATOR_RU"),
+		DataDir:    env("PATCHIN_DATA", "data"),
+		Token:      os.Getenv("PATCHIN_TOKEN"),
 	})
 	if err != nil {
 		log.Fatal(err)

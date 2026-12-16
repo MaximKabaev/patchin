@@ -104,9 +104,17 @@ func TestDownloads(t *testing.T) {
 	if b, err := io.ReadAll(o); string(b) != "binary" || err != nil {
 		t.Error(string(b), err)
 	}
-	for path, want := range map[string]int{"/": 200, "/" + strings.ToLower(code): 200, "/nope": 404, "/assets/app.js": 200, "/assets/": 404, "/dl/222222/mac": 404} {
+	for path, want := range map[string]int{"/": 200, "/" + strings.ToLower(code): 200, "/nope": 404, "/agents.md": 200, "/assets/app.js": 200, "/assets/": 404, "/dl/222222/mac": 303} {
 		if got := get(path).Code; got != want {
 			t.Errorf("%s: %d, want %d", path, got, want)
 		}
+	}
+}
+
+func TestAgentGuide(t *testing.T) {
+	rec := httptest.NewRecorder()
+	testRelay(t).Public().ServeHTTP(rec, httptest.NewRequest("GET", "/agents.md", nil))
+	if b := rec.Body.String(); !strings.Contains(b, "https://x.test/CODE") || strings.Contains(b, "{{") || rec.Header().Get("X-Robots-Tag") == "" {
+		t.Error(rec.Header(), b[:200])
 	}
 }
