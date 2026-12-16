@@ -1,0 +1,247 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f5f6ef;
+  --card: #fff;
+  --ink: #172e28;
+  --muted: #52645f;
+  --line: #d9e1db;
+  --green: #06694e;
+  --on: #fff;
+  --wash: #e7f5eb;
+  --red: #ab3329;
+  --soft: #f6f8f6;
+  --amber: #885416;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #111916;
+    --card: #1c2824;
+    --ink: #f3f6ec;
+    --muted: #b3c5bc;
+    --line: #405149;
+    --green: #87e3bb;
+    --on: #103427;
+    --wash: #233e34;
+    --red: #ffa89e;
+    --soft: #24322d;
+    --amber: #ffce85;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -1px;
+  margin: clamp(20px, 6vh, 70px) auto 28px;
+}
+main {
+  width: min(510px, calc(100% - 28px));
+  margin: auto auto 48px;
+  text-align: center;
+}
+section,
+article {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 34px;
+  box-shadow:
+    0 6px 20px #142c2010,
+    0 2px 3px #142c2005;
+}
+.hero {
+  display: block;
+  width: 185px;
+  margin: 0 auto 20px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(26px, 4vw, 32px);
+  line-height: 1.16;
+  letter-spacing: -1.25px;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+p {
+  color: var(--muted);
+  margin-top: 12px;
+}
+strong,
+label,
+summary {
+  color: var(--ink);
+  font-weight: 620;
+}
+form,
+details,
+.space {
+  margin-top: 24px;
+  text-align: left;
+}
+label,
+small,
+summary,
+.note {
+  font-size: 14px;
+}
+small {
+  display: block;
+  color: var(--muted);
+}
+button,
+.button,
+input,
+select {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 12px;
+  min-width: 0;
+}
+button,
+.button {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-decoration: none;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.primary {
+  background: var(--green);
+  color: var(--on);
+  border-color: transparent;
+  width: 100%;
+  margin-top: 16px;
+}
+button:hover,
+.button:hover {
+  box-shadow: inset 0 0 0 100px #80808020;
+}
+:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+input[type='text'] {
+  display: block;
+  width: 100%;
+  text-align: center;
+  letter-spacing: 0.24em;
+  font: 600 23px/1.2 monospace;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  margin-top: 7px;
+  background: var(--soft);
+}
+input::placeholder {
+  opacity: 0.65;
+}
+:focus-visible {
+  outline: 3px solid #438fea;
+  outline-offset: 3px;
+}
+summary {
+  cursor: pointer;
+}
+details,
+.note {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.note {
+  text-align: left;
+  margin-top: 24px;
+  display: flex;
+  gap: 11px;
+}
+.note svg {
+  flex: none;
+  color: var(--green);
+}
+#error {
+  color: var(--red);
+  font-weight: 600;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.row > * {
+  min-width: 0;
+}
+ol {
+  text-align: left;
+  padding-left: 22px;
+}
+li + li {
+  margin-top: 8px;
+}
+.tag {
+  display: inline-block;
+  background: var(--wash);
+  color: var(--green);
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 650;
+  margin-bottom: 14px;
+}
+@media (max-width: 540px) {
+  section,
+  article {
+    padding: 23px 19px;
+    border-radius: 19px;
+  }
+  header {
+    margin: 21px auto;
+  }
+  .hero {
+    width: 154px;
+  }
+}
+input[type='text'][readonly] {
+  font: 14px system-ui;
+  letter-spacing: normal;
+  text-transform: none;
+  margin-top: 22px;
+}
+button + button {
+  width: 100%;
+  margin-top: 10px;
+}
+small {
+  margin-top: 7px;
+  text-align: center;
+}
+ol {
+  font-size: 15px;
+  color: var(--muted);
+}

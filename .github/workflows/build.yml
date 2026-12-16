@@ -1,0 +1,117 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test -timeout 10m ./...
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: build/windows.sh "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: dist/PatchIn-windows.exe, if-no-files-found: error }
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: build/mac.sh "$VERSION"
+        env:
+          # Only releases are signed.
+          MACOS_CERT_P12: ${{ github.ref_type == 'tag' && secrets.MACOS_CERT_P12 || '' }}
+          MACOS_CERT_PASSWORD: ${{ github.ref_type == 'tag' && secrets.MACOS_CERT_PASSWORD || '' }}
+          APPLE_API_KEY_P8: ${{ github.ref_type == 'tag' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && secrets.APPLE_API_ISSUER || '' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: |
+            dist/PatchIn-mac.zip
+            dist/mac-signed
+          if-no-files-found: error
+
+  # Start the finished apps the way a person would and load their page.
+  smoke-mac:
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: mac }
+      - run: |
+          unzip -q PatchIn-mac.zip
+          mv PatchIn.app "PatchIn K7QX4M.app"
+          codesign --verify --strict --verbose "PatchIn K7QX4M.app"
+          lipo -archs "PatchIn K7QX4M.app/Contents/MacOS/patchin"
+          open "PatchIn K7QX4M.app"
+          for i in $(seq 20); do
+            port=$(lsof -nP -iTCP@127.0.0.1 -sTCP:LISTEN -a -c patchin | awk 'NR>1{sub(/.*:/,"",$9); print $9; exit}')
+            [ -n "$port" ] && break; sleep 1
+          done
+          echo "port: $port"
+          curl -fsS "http://127.0.0.1:$port/" | grep -i patchin
+
+  smoke-windows:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: windows }
+      - shell: pwsh
+        run: |
+          Rename-Item PatchIn-windows.exe PatchIn-K7QX4M.exe
+          (Get-Item PatchIn-K7QX4M.exe).VersionInfo | Format-List ProductName, ProductVersion
+          $p = Start-Process .\PatchIn-K7QX4M.exe -PassThru
+          foreach ($i in 1..20) {
+            $c = Get-NetTCPConnection -OwningProcess $p.Id -State Listen -ErrorAction SilentlyContinue
+            if ($c) { break }; Start-Sleep 1
+          }
+          $r = Invoke-WebRequest "http://127.0.0.1:$($c.LocalPort)/" -UseBasicParsing
+          if ($r.Content -notmatch 'PatchIn') { throw 'unexpected page' }
+          "port $($c.LocalPort): $($r.StatusCode)"
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, smoke-mac, smoke-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { merge-multiple: true, path: out }
+      - run: |
+          cd out
+          printf '{"version":"%s","mac_signed":%s,"windows_signed":false}\n' "$VERSION" "$(cat mac-signed)" > meta.json
+          rm mac-signed
+          sha256sum PatchIn-mac.zip PatchIn-windows.exe meta.json > SHA256SUMS
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes ./*
+        env:
+          GH_TOKEN: ${{ github.token }}

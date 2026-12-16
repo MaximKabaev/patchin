@@ -1,0 +1,30 @@
+[Unit]
+Description=PatchIn relay
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=patchin
+Group=patchin
+StateDirectory=patchin
+StateDirectoryMode=0700
+Environment=PATCHIN_DATA=/var/lib/patchin
+# PATCHIN_URL, PATCHIN_OPERATOR, PATCHIN_TOKEN, PATCHIN_LISTEN
+EnvironmentFile=/etc/patchin/patchin.env
+ExecStart=/usr/local/bin/patchin-server -public ${PATCHIN_LISTEN} -admin 127.0.0.1:3401
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

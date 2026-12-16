@@ -1,0 +1,7 @@
+/dist/
+*.syso
+*.p8
+*.p12
+*.cer
+*.key
+.env

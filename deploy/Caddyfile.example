@@ -1,0 +1,14 @@
+# The relay trusts X-Client-IP, so the proxy must always set it.
+patchin.example.com {
+	encode zstd gzip
+	request_body {
+		max_size 5MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3400 {
+		header_up X-Client-IP {client_ip}
+	}
+}
